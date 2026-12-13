@@ -406,8 +406,8 @@ const hasBengali = /[\u0980-\u09FF]/;
 const GLYPH = /[‡†›¨©ÿ¯ª«š˜™¤¥§œ¶]/;                 // শুধু Bijoy-তে আসে, ইংরেজিতে নয়
 const LATIN_OR_GLYPH = /[A-Za-z‡†›¨©ÿ¯ª«š˜™¤¥§œ¶]/;
 const norm = (t) => canonNukta(t.replace(/[\u200C\u200D]/g, '')).replace(/\s+/g, ' ').trim(); // ignore ZWNJ/ZWJ and ড় ঢ় য় form differences
-// Symbols typed inside a Bijoy font (α β γ δ μ υ, math operators, arrows ...) are never converted and keep their font
-const PROT = /[\u0370-\u03FF\u1F00-\u1FFF\u2070-\u209F\u2190-\u22FF\u2300-\u23FF\u25A0-\u25FF\u2600-\u26FF]/;
+// Symbols typed inside a Bijoy font (α β γ δ μ υ, math operators, arrows, Word Symbol-font characters ...) are never converted and keep their font
+const PROT = /[\u0370-\u03FF\u1F00-\u1FFF\u2070-\u209F\u2190-\u22FF\u2300-\u23FF\u25A0-\u25FF\u2600-\u26FF\uE000-\uF8FF]/;   // last range: Word Symbol/Wingdings characters (Insert > Symbol), stored as U+F0xx
 const hasBijoyChars = (t) => [...t].some((ch) => ch in MAP);
 let slotsCache = null;
 let DEBUG = false; // hold Shift while clicking a Convert button to see what exactly was replaced
