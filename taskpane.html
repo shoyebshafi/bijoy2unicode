@@ -33,7 +33,7 @@
 <body>
 
   <h1>Bijoy ⇄ Unicode Converter</h1>
-  <p class="sub"> <b id="ver" style="color:#EE0000">Qaari Tech: v18</b></p>
+  <p class="sub"> <b id="ver" style="color:#EE0000">Qaari Tech: v1.1</b></p>
 
   <div class="card">
     <label for="fontSelect">Select Unicode font</label>
@@ -409,6 +409,32 @@ const norm = (t) => canonNukta(t.replace(/[\u200C\u200D]/g, '')).replace(/\s+/g,
 // Symbols typed inside a Bijoy font (α β γ δ μ υ, math operators, arrows, Word Symbol-font characters ...) are never converted and keep their font
 const PROT = /[\u0370-\u03FF\u1F00-\u1FFF\u2070-\u209F\u2190-\u22FF\u2300-\u23FF\u25A0-\u25FF\u2600-\u26FF\uE000-\uF8FF]/;   // last range: Word Symbol/Wingdings characters (Insert > Symbol), stored as U+F0xx
 const hasBijoyChars = (t) => [...t].some((ch) => ch in MAP);
+// SutonnyMJ is an ANSI font: it only holds Latin-1 + a few Windows-1252 characters. Anything else (Greek, Symbol-font
+// characters, Bengali Unicode ...) is NOT SutonnyMJ content, even when Word reports the font as SutonnyMJ.
+const NOT_ANSI = /[^\u0000-\u00FF\u0152\u0153\u0160\u0161\u0178\u0192\u02C6\u02DC\u2013\u2014\u2018\u2019\u201A\u201C\u201D\u201E\u2020\u2021\u2022\u2026\u2030\u2039\u203A\u20AC\u2122]/;
+
+// Insert > Symbol characters are special characters in Word: their text always reads as "(" and the font reads as the
+// surrounding font (SutonnyMJ). They can only be recognised in the OOXML (<w:sym>). Only paragraphs that contain "(" are checked.
+async function detectSymbols(context, paras, cols) {
+  const symWords = new Set();
+  try {
+    const cand = [];
+    paras.items.forEach((p, i) => { if ((p.text || '').includes('(')) cand.push(i); });
+    if (!cand.length) return symWords;
+    const ox = cand.map((i) => paras.items[i].getRange('Content').getOoxml());
+    await context.sync();
+    const symParas = cand.filter((i, k) => /<w:sym\b/.test(ox[k].value));
+    const list = [];
+    symParas.forEach((i) => cols[i].items.forEach((w) => { if (w.text.includes('(')) list.push(w); }));
+    for (let s0 = 0; s0 < list.length; s0 += 20) {
+      const part = list.slice(s0, s0 + 20);
+      const o = part.map((w) => w.getOoxml());
+      await context.sync();
+      part.forEach((w, k) => { if (/<w:sym\b/.test(o[k].value)) symWords.add(w); });
+    }
+  } catch (e) { /* OOXML not available: the character rules above still apply */ }
+  return symWords;
+}
 let slotsCache = null;
 let DEBUG = false; // hold Shift while clicking a Convert button to see what exactly was replaced
 const csOk = {}; // কোন complex-script বৈশিষ্ট্য (boldBidirectional ইত্যাদি) এই Word-এ চলে
@@ -642,6 +668,7 @@ document.getElementById('convertSelectionBtn').addEventListener('click', (ev) =>
     const WPROPS = 'items/text,items/font/name,items/font/bold,items/font/italic,items/font/size,items/font/color,items/font/underline';
     const cols = await listWords(context, paras, sel, WPROPS);
     const safe = cols.some((c) => c.safeFlag);
+    const symWords = await detectSymbols(context, paras, cols);
 
     let skipped = 0, mixed = 0;
     const skipFonts = {}, mixedSamples = [], segs = [], order = [], mixedList = [];
@@ -649,7 +676,7 @@ document.getElementById('convertSelectionBtn').addEventListener('click', (ev) =>
       let cur = null;
       for (const w of col.items) {
         if (!w.text || !w.text.trim()) continue;
-        if (PROT.test(w.text)) {              // α β γ … μ υ, math symbols: leave them (and their font) alone
+        if (NOT_ANSI.test(w.text) || symWords.has(w)) {   // not SutonnyMJ content (α β γ … Symbol characters, Unicode): leave it and its font alone
           cur = null;
           if (hasBijoyChars(w.text)) { mixedList.push(w); order.push({ mixedWord: w }); }   // Bijoy glued to a symbol: convert only the Bijoy parts
           continue;
@@ -706,11 +733,12 @@ document.getElementById('convertSelectionBtn').addEventListener('click', (ev) =>
     let r2 = null;
     if (left.length || r1.failed.length || (mixed - mixedMap.size) > 0) {
       const wsCols = await listWords(context, paras, sel, WPROPS);
+      const symWords2 = await detectSymbols(context, paras, wsCols);
       const wsItems = [].concat(...wsCols.map((c) => c.items));
       const t2 = [], mixed2 = [];
       for (const w of wsItems) {
         if (!w.text || !w.text.trim()) continue;
-        if (PROT.test(w.text)) { if (hasBijoyChars(w.text)) mixed2.push(w); continue; }
+        if (NOT_ANSI.test(w.text) || symWords2.has(w)) { if (hasBijoyChars(w.text)) mixed2.push(w); continue; }
         const fn = w.font.name || '';
         if (fn === '') { mixed2.push(w); continue; }
         const bijoyFont = fn !== '' && isBijoyFont(fn);
@@ -770,6 +798,7 @@ document.getElementById('convertToBijoyBtn').addEventListener('click', (ev) => {
       (csRead ? ',items/font/boldBidirectional,items/font/italicBidirectional,items/font/sizeBidirectional' : '');
     const cols = await listWords(context, paras, sel, props);
     const safe = cols.some((c) => c.safeFlag);
+    const symWords = await detectSymbols(context, paras, cols);
 
     const pick = (cs, lat) => (csRead && cs !== null && cs !== undefined ? cs : lat);
     const fmtOf = (w) => ({
@@ -788,7 +817,7 @@ document.getElementById('convertToBijoyBtn').addEventListener('click', (ev) => {
         if (!w.text || !w.text.trim()) continue;
         if (!BN.test(w.text)) { english++; cur = null; continue; }               // English, digits, symbols: untouched
         const rest = w.text.replace(/[\u0980-\u09FF\u200C\u200D]/g, '');
-        if (/[A-Za-z0-9\u00C0-\u024F]/.test(rest) || PROT.test(rest)) {          // Bangla glued to English / a symbol
+        if (/[A-Za-z0-9\u00C0-\u024F]/.test(rest) || PROT.test(rest) || symWords.has(w)) {   // Bangla glued to English / a symbol
           order.push({ mixed: w, fmt: fmtOf(w) });
           cur = null;
           continue;
